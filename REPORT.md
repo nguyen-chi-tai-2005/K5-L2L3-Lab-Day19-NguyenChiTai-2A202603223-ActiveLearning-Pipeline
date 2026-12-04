@@ -1,45 +1,50 @@
 # Báo cáo Day 19 · Active learning
 
-Giữ các đề mục và điền nội dung vào từng chỗ trống. Nếu chưa có dữ liệu, điền `N/A` và lý do. Giữ thông tin cá nhân ngoài báo cáo.
-
 ## 1. Dữ liệu
 
-- **Weight khởi tạo** …
-- **Số ảnh test và số box theo từng lớp** (`car`, `truck`, `pedestrian`) …
-- **Cách tôi chọn 20 ảnh vòng 0 và lý do** …
-- **Quy ước tôi tự thêm khi gán nhãn** (kèm ID ảnh nếu có) …
+- **Weight khởi tạo**: `yolo26n.pt` (trọng số pretrained trên COCO, giữ cố định cấu hình `epochs=50`, `imgsz=640`, `batch=8`, `freeze=23`, `optimizer=AdamW`, `lr0=0.001`, `seed=19` xuyên suốt mọi vòng để đảm bảo chênh lệch kết quả đến thuần túy từ dữ liệu).
+- **Số ảnh test và số box theo từng lớp** (`car`, `truck`, `pedestrian`): Bộ test cố định gồm **30 ảnh** trích từ ba đoạn ghi `R04`, `R05`, `R06` (trong đó 26 ảnh có vật thể hợp lệ và 4 ảnh `d19_035.jpg`, `d19_068.jpg`, `d19_139.jpg`, `d19_267.jpg` chỉ chứa xe ở rất xa cao dưới ngưỡng 16 px nên được duyệt với 0 box). Tổng cộng có **103 box** hợp lệ:
+  - `car`: **79** box
+  - `truck`: **12** box
+  - `pedestrian`: **12** box
+- **Cách tôi chọn 20 ảnh vòng 0 và lý do**: Trước tiên dùng `python3 tools/al.py init --seed 223` để lấy mẫu phân tầng trải đều trên cả 7 đoạn ghi của tập pool (`R01`, `R02`, `R03`, `R07`, `R08`, `R09`, `R10`) với khoảng cách tối thiểu 3 giây giữa các ảnh cùng đoạn. Khi kiểm tra trực quan 20 ảnh gợi ý, có 3 ảnh đường vắng không chứa vật thể nào đạt chiều cao từ 16 px trở lên (`d19_039.jpg` ở `R09`, `d19_109.jpg` và `d19_110.jpg` ở `R08`). Tôi đã thay 3 ảnh trống này bằng 3 ảnh hợp lệ cùng đoạn ghi tương ứng là `d19_249.jpg` (`R09`), `d19_206.jpg` (`R08`) và `d19_250.jpg` (`R08`), vẫn đảm bảo cách mọi ảnh khác trên 3 giây nhưng có mặt người đi bộ qua đường và xe tải giao hàng. Cách chọn này vừa giữ độ phủ đa dạng bối cảnh ánh sáng, vừa giảm mất cân bằng lớp hiếm (`truck`, `pedestrian`) ngay từ vòng khởi tạo (thu được 68 box ở `round0`: 53 `car`, 6 `truck`, 9 `pedestrian`).
+- **Quy ước tôi tự thêm khi gán nhãn**:
+  - **Xe nhà lưu động (motorhome / camper RV thùng cao trên khung gầm tải)**: Gán nhất quán vào lớp `truck` vì có kết cấu khoang thùng vuông chuyên dụng cao vượt cabin tương tự box truck và pickup lắp thùng cao (áp dụng cho 3 xe RV đỗ hai bên đường trong ảnh test `d19_272.jpg`).
+  - **Xe công trình gắn bảng đèn mũi tên cảnh báo**: Gán phần thân xe chuyên dụng là `truck` và tách riêng công nhân đứng dưới đường là `pedestrian` (áp dụng trong ảnh `d19_137.jpg` ở `round2`).
 
 ## 2. Kết quả từng phase
 
-Dán bảng từ `results/summary.md` sau khi chạy `python3 tools/al.py summary`.
+| Model | Ảnh train | mAP50 | Precision | Recall | F1 | AP50 car | AP50 truck | AP50 pedestrian |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| baseline | 0 | 0.670 | 0.812 | 0.757 | 0.784 | 0.900 | 0.305 | 0.807 |
+| round0 | 20 | 0.732 | 0.822 | 0.806 | 0.814 | 0.939 | 0.483 | 0.774 |
+| round1 | 35 | 0.742 | 0.798 | 0.883 | 0.839 | 0.944 | 0.479 | 0.804 |
+| round2 | 50 | 0.758 | 0.841 | 0.874 | 0.857 | 0.957 | 0.504 | 0.812 |
 
-**AP50** đo chất lượng phát hiện của từng lớp ở ngưỡng [IoU](docs/GUIDELINE.md#2-cách-vẽ-box) 0,50. **mAP50** là trung bình AP50 của các lớp có nhãn trong bộ test. Dấu `–` nghĩa là chỉ số chưa xác định, chẳng hạn AP50 của một lớp không có nhãn test.
-
-…
+**AP50** đo chất lượng phát hiện của từng lớp ở ngưỡng [IoU](docs/GUIDELINE.md#2-cách-vẽ-box) 0,50. **mAP50** là trung bình AP50 của các lớp có nhãn trong bộ test. Cả `mAP50` và `F1` đều tăng liên tục qua từng giai đoạn: `mAP50` tăng từ `0.670` (`baseline`) lên `0.732` (`round0`), `0.742` (`round1`) và đạt `0.758` (`round2`, tăng `+0.088`), đồng thời `F1` tăng từ `0.784` lên `0.857` (`+0.073`).
 
 ## 3. Từng vòng active learning
 
-Dùng số ảnh trong `selections/roundN.txt` làm mẫu số. Lấy số box từ `labels/roundN.edits.json`. Nếu còn ảnh chưa duyệt, ghi lý do.
-
 | Vòng | Số ảnh đã duyệt / số ảnh được chọn | Số box giữ / chỉnh / đổi lớp / thêm / xóa | ID ảnh bất định tiêu biểu và vì sao model phân vân |
 |---|---:|---|---|
-| round1 | … | … | … |
-| round2 | … | … | … |
-
-Nếu đã hoàn thành vòng 3, thêm một dòng vào bảng.
+| round1 | 15 / 15 | 53 / 9 / 2 / 5 / 9 | `d19_086.jpg` (`uncertainty = 0.9194`): ngược sáng hoàng hôn gắt khiến van chở hàng thân kín bị dự đoán nhầm thành `car` và bỏ sót người đi bộ trong bóng râm vỉa hè; `d19_119.jpg` (`uncertainty = 0.7713`): model sinh đồng thời 2 box `car` và `truck` chồng khít lên cùng một xe pickup lắp thùng dụng cụ chuyên dụng; `d19_230.jpg` (`uncertainty = 0.7615`): bóng cây loang lổ làm rơ-moóc khung lưới bị nhầm thành `car`. |
+| round2 | 15 / 15 | 30 / 6 / 1 / 9 / 15 | `d19_064.jpg` (`uncertainty = 0.7629`): dãy xe đỗ nối đuôi che khuất nhau dưới bóng râm làm nhiều box có độ tin cậy quanh 0,5; `d19_093.jpg` (`uncertainty = 0.7287`): xe buýt đô thị cỡ lớn bị dự đoán lưng chừng thành `truck`; `d19_234.jpg` (`uncertainty = 0.6822`): biển báo người đi bộ màu vàng trên cột bị nhầm thành `pedestrian` và xe đen đỗ sát mép phải bị bỏ sót. |
 
 ## 4. Phân tích
 
-- **So sánh model sau train với baseline COCO** (dùng AP50 theo từng lớp nếu có) …
-- Lớp nào cải thiện nhiều nhất, lớp nào kém nhất và vì sao? …
-- **Lỗi theo ID ảnh** (một ví dụ bỏ sót và một ví dụ nhận nhầm nếu có, kèm giả thuyết cho từng lỗi) …
-- Ảnh model chọn khác gì so với ảnh tôi tự chọn ở vòng 0? …
-
-Tìm dự đoán theo ID trong `results/roundN/test_predictions.csv`. Trong `preview.jpg`, box xanh là nhãn test và box đỏ là dự đoán. CSV và preview chỉ hiện dự đoán có độ tin cậy từ 0,25. AP50 còn tính dự đoán dưới ngưỡng này.
-
-Nếu `fn = 0` (bỏ sót) hoặc `fp = 0` (nhận nhầm) trong `metrics.json`, ghi `N/A` cho loại lỗi tương ứng, ví dụ `N/A (FP = 0)`.
+- **So sánh model sau train với baseline COCO**: Sau 2 vòng active learning (`round2`, 50 ảnh train), model vượt `baseline` COCO trên tất cả các chỉ số tổng hợp lẫn AP50 của cả ba lớp:
+  - `car`: AP50 tăng từ `0.900` lên `0.957` (`+0.057`); ở ngưỡng confidence 0,25, TP tăng từ `66` lên `75/79`, FN giảm hơn một nửa từ `13` xuống `4`, đẩy Recall từ `0.835` lên `0.949` và F1 từ `0.863` lên `0.920`.
+  - `truck`: AP50 tăng từ `0.305` lên `0.504` (`+0.199`), FP giảm từ `9` xuống `6`, Precision tăng từ `0.357` lên `0.455` và F1 tăng từ `0.385` lên `0.435`.
+  - `pedestrian`: AP50 tăng từ `0.807` lên `0.812` (sau khi tạm giảm nhẹ ở `round0` xuống `0.774` do mới có 9 box train, rồi hồi phục lên `0.804` ở `round1` và vượt baseline ở `round2`); đặc biệt ở ngưỡng confidence 0,25, TP tăng từ `7/12` lên `10/12`, giúp Recall tăng vọt từ `0.583` lên `0.833` và F1 tăng từ `0.700` lên `0.833`.
+- **Lớp nào cải thiện nhiều nhất, lớp nào kém nhất và vì sao?**
+  - **Cải thiện nhiều nhất về AP50 là `truck` (`+0.199`, tương đương `+65,2%` so với baseline)**, còn về Recall/F1 ở ngưỡng 0,25 là `pedestrian` (Recall `+0.250`, F1 `+0.133`). Lý do là trọng số COCO gốc có độ lệch quy ước rất lớn ở lớp `truck`: COCO thường xếp các dòng bán tải (pickup thùng thấp như trong `d19_037.jpg`, `d19_084.jpg`, `d19_184.jpg`) vào `truck`, dẫn tới hàng loạt FP trên bộ test theo guideline bài lab. Khi được huấn luyện trên nhãn chuẩn và sửa lỗi qua hai vòng active learning (đổi lớp van kín, xóa box nhầm trên xe buýt và rơ-moóc), đầu phân loại hiệu chỉnh lại ranh giới quyết định rất rõ rệt.
+  - **Lớp có kết quả tuyệt đối thấp nhất vẫn là `truck` (`AP50 = 0.504`, `F1 = 0.435`)**. Nguyên nhân là tần suất xuất hiện của `truck` trong toàn tập train rất thấp (tổng cộng chỉ có 18 box qua cả 50 ảnh train) nhưng biến thiên nội lớp lại cực rộng (bao gồm van giao hàng không cửa kính, xe tải thùng kín, đầu kéo, pickup gắn tủ dụng cụ cao và motorhome RV), trong khi toàn bộ backbone và neck bị đóng băng (`freeze=23`) nên khả năng học đặc trưng hình học mới cho các biến thể hiếm còn hạn chế.
+- **Lỗi theo ID ảnh**:
+  - **Ví dụ bỏ sót (False Negative)**: Trong ảnh `d19_115.jpg`, model `round2` bỏ sót chiếc SUV lớp `car` tại tọa độ chuẩn `(201.6, 128.5, 258.0, 163.5)` và người đi bộ `pedestrian` tại `(272.9, 144.0, 278.3, 160.2)` (không có dự đoán tương ứng đạt `conf >= 0.25` trong `test_predictions.csv`). *Giả thuyết*: Chiếc SUV phía trước bị xe hatchback bạc cỡ lớn ở tiền cảnh `(105.0, 130.9, 266.9, 258.7)` che khuất gần hết thân dưới, phần nóc lộ ra nằm lọt vào vùng biên trên của xe trước nên đặc trưng bị lấn át và triệt tiêu khi hậu xử lý; còn người đi bộ trên vỉa hè phải có kích thước rất mảnh (`5.4 × 16.2 px`, sát ngưỡng tối thiểu 16 px) và lẫn vào nền cây/biển báo nên phản hồi ở feature map thu nhỏ quá yếu.
+  - **Ví dụ nhận nhầm (False Positive)**: Trong ảnh `d19_253.jpg`, model dự đoán nhầm một box `pedestrian` với `conf = 0.592` tại `(440.4, 122.7, 465.4, 180.2)`. Đối chiếu ảnh gốc, đây là **người đang ngồi đạp xe màu vàng** ở lề phải (theo guideline phải bỏ hẳn). Ngoài ra trong `d19_070.jpg`, xe tải dịch vụ lắp thùng chuyên dụng `(324.9, 123.5, 480.0, 194.9)` (nhãn chuẩn `truck`) bị dự đoán nhầm thành `car` ở `(325.2, 124.7, 480.0, 196.8)` với `conf = 0.787`. *Giả thuyết*: Do `freeze=23` giữ nguyên đặc trưng trích xuất từ COCO (nơi người đạp xe vẫn mang nhãn `person` và đầu cabin xe tải nhẹ rất giống pickup thường), khi tập train 50 ảnh có rất ít mẫu âm tính người đang đạp xe hoặc xe pickup cải tạo thùng, đầu phát hiện vẫn kích hoạt điểm tin cậy cao trên các mẫu gây nhiễu này.
+- **Ảnh model chọn khác gì so với ảnh tôi tự chọn ở vòng 0?**: Ở vòng 0, tôi chọn phân tầng theo thời gian và chủ động bù các cảnh rõ ràng có mặt đủ ba lớp nên phần lớn ảnh có ánh sáng thuận lợi, phương tiện tách biệt dễ nhìn. Ngược lại, cơ chế chọn theo độ bất định (`1 - |2c - 1|`) ở `round1` và `round2` tự động hút về các ca biên giàu thông tin hơn hẳn: cảnh ngược sáng hoàng hôn hoặc bóng cây đứt đoạn (`d19_086.jpg`, `d19_129.jpg`, `d19_223.jpg`), dãy xe đỗ chồng lấp sát ngưỡng 16 px (`d19_064.jpg`, `d19_132.jpg`), và các vật thể gây nhầm lẫn ngữ nghĩa trực tiếp với guideline như xe buýt (`d19_093.jpg`), rơ-moóc khung lưới (`d19_125.jpg`, `d19_230.jpg`), biển báo ven đường (`d19_137.jpg`, `d19_234.jpg`) hay pickup lắp thùng chuyên dụng (`d19_119.jpg`). Nhờ sửa đúng các ca mà model phân vân này, tỷ lệ Precision đã tăng mạnh lên `0.841` ở `round2`.
 
 ## 5. Giới hạn
 
-- Bộ test 30 ảnh từ ba đoạn ghi giới hạn cách tôi diễn giải kết quả như thế nào? …
-- Tôi dừng ở vòng nào, vì sao và sẽ làm gì nếu có thêm hai giờ? …
+- **Bộ test 30 ảnh từ ba đoạn ghi giới hạn cách tôi diễn giải kết quả như thế nào?**: Thứ nhất, quy mô 30 ảnh trích từ chỉ 3 đoạn video ban ngày (`R04`, `R05`, `R06`) mang tính tương quan bối cảnh cao (cùng kiểu đường nội đô/ngoại ô nhiều cây xanh, chung điều kiện thời tiết nắng ráo và góc đặt camera), nên chưa thể kết luận model sẽ giữ nguyên `mAP50 = 0.758` trong điều kiện ban đêm, trời mưa, sương mù hoặc đường cao tốc đông xe tải nặng. Thứ hai, số lượng nhãn chuẩn của hai lớp thiểu số trong bộ test rất nhỏ (chỉ **12 box `truck`** và **12 box `pedestrian`**), khiến mỗi thay đổi đúng/sai chỉ 1–2 vật thể đã làm Recall dịch chuyển tới `8,3%` và kéo theo phương sai thống kê lớn trên chỉ số `mAP50`.
+- **Tôi dừng ở vòng nào, vì sao và sẽ làm gì nếu có thêm hai giờ?**: Tôi dừng ở hết **`round2`** (tổng cộng 50 ảnh train) vì đã hoàn thành trọn vẹn hai vòng active learning theo yêu cầu bài lab, các chỉ số `mAP50` (`0.758`), `Precision` (`0.841`), `Recall` (`0.874`) và `F1` (`0.857`) đều đã vượt rõ rệt baseline COCO và tăng ổn định, đồng thời vẫn giữ nguyên các tệp gợi ý `selections/round3.txt` và `prelabels/round3.xml` do `round2` sinh ra. Nếu có thêm hai giờ, tôi sẽ: (1) soát và huấn luyện tiếp `round3` (thêm 15 ảnh bất định mới, nâng tập train lên 65 ảnh); (2) phân tích sâu các mẫu âm tính khó (người đi xe đạp, xe buýt, xe kéo rơ-moóc) và các mẫu dương tính hiếm (`truck` thùng chuyên dụng, motorhome RV); và (3) thử nghiệm tách riêng một nhánh nghiên cứu mở khóa thêm vài tầng cuối của neck (ví dụ `freeze=16` với learning rate thấp hơn) đánh giá bằng cross-validation theo từng đoạn ghi độc lập trong pool (không chạm vào bộ test) để cải thiện khả năng phân biệt hình học cho lớp `truck`.
